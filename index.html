@@ -57,7 +57,7 @@
       <div class="scan-guide"></div>
     </div>
     <p class="hint">
-      宛名を中央の枠内に入れてください。文字を認識すると、元のアプリで該当する先生が自動選択されます。
+     宛名を中央の枠内に入れてください。文字を認識すると、候補が表示されます。
       うまく読み取れない場合は、明るい場所で宛名を枠に近づけてください。
     </p>
     <div class="buttons">
@@ -83,8 +83,9 @@ let processing = false;
 let scanTimer = null;
 let resultSent = false;
 
-function normalize(value) {
-  return String(value || '').replace(/[\s　\u3000]/g, '').replace(/[・･.,，。:：]/g, '');
+function getSurname(value) {
+  const name = String(value || '').replace(/[（(].*?[）)]/g, '');
+  return normalize(name.split(/[ 　]/)[0]);
 }
 
 function sendToParent(message) {
@@ -207,16 +208,39 @@ async function scanLoop() {
       return name.length >= 2 && recognizedText.includes(name);
     });
 
-    if (match) {
-      resultSent = true;
-      scanning = false;
-      if (navigator.vibrate) navigator.vibrate(180);
-      statusEl.textContent = `「${match.name} 先生」を検出しました。元のアプリに反映します。`;
-      statusEl.style.color = '#168044';
-      sendToParent({ type: 'teacher-found', category: match.category, name: match.name });
-      await stopCamera();
-      return;
-    }
+// 認識した文字に一致する苗字を検索
+const surnameMatches = [...new Set(
+  staff
+    .map(person => getSurname(person.name))
+    .filter(surname =>
+      surname.length >= 2 && recognizedText.includes(surname)
+    )
+)].sort((a, b) => b.length - a.length);
+
+if (surnameMatches.length > 0) {
+
+  // 認識した苗字
+  const recognizedSurname = surnameMatches[0];
+
+  resultSent = true;
+  scanning = false;
+
+  if (navigator.vibrate) navigator.vibrate(180);
+
+  statusEl.textContent =
+    `「${recognizedSurname}」を認識しました。候補を表示します。`;
+
+  statusEl.style.color = '#168044';
+
+  // 苗字だけを元のアプリに送る
+  sendToParent({
+    type: 'teacher-found',
+    name: recognizedSurname
+  });
+
+  await stopCamera();
+  return;
+}
 
     statusEl.textContent = '読み取り中… 宛名を中央の枠内にかざしてください。';
     statusEl.style.color = '#075aa8';
