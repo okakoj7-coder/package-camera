@@ -82,7 +82,15 @@ let scanning = false;
 let processing = false;
 let scanTimer = null;
 let resultSent = false;
+  
 
+function normalize(value) {
+  return String(value || '')
+    .replace(/[\s　\u3000]/g, '')
+    .replace(/[・･.,，。:：]/g, '');
+}
+
+  
 function getSurname(value) {
   const name = String(value || '').replace(/[（(].*?[）)]/g, '');
   return normalize(name.split(/[ 　]/)[0]);
@@ -171,89 +179,131 @@ async function startCamera() {
   }
 }
 
+
 async function scanLoop() {
   if (!scanning || resultSent) return;
+
   if (processing || !video.videoWidth || !video.videoHeight) {
     scanTimer = setTimeout(scanLoop, 500);
     return;
   }
 
   processing = true;
+
   try {
     const cropWidth = Math.floor(video.videoWidth * 0.8);
     const cropHeight = Math.floor(video.videoHeight * 0.6);
     const cropX = Math.floor((video.videoWidth - cropWidth) / 2);
     const cropY = Math.floor((video.videoHeight - cropHeight) / 2);
+
     const canvas = document.createElement('canvas');
     canvas.width = cropWidth;
     canvas.height = cropHeight;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
 
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const pixels = imageData.data;
-    const contrast = 1.25;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const gray = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
-      const adjusted = Math.max(0, Math.min(255, (gray - 128) * contrast + 128));
-      pixels[i] = pixels[i + 1] = pixels[i + 2] = adjusted;
-    }
-    ctx.putImageData(imageData, 0, 0);
-
-    const result = await worker.recognize(canvas);
-    const recognizedText = normalize(result && result.data ? result.data.text : '');
-
-    const match = staff.find(person => {
-      const name = normalize(person.name);
-      return name.length >= 2 && recognizedText.includes(name);
+    const ctx = canvas.getContext('2d', {
+      willReadFrequently: true
     });
 
-// 認識した文字に一致する苗字を検索
-const surnameMatches = [...new Set(
-  staff
-    .map(person => getSurname(person.name))
-    .filter(surname =>
-      surname.length >= 2 && recognizedText.includes(surname)
-    )
-)].sort((a, b) => b.length - a.length);
+    ctx.drawImage(
+      video,
+      cropX, cropY,
+      cropWidth, cropHeight,
+      0, 0,
+      cropWidth, cropHeight
+    );
 
-if (surnameMatches.length > 0) {
+    // 明るさとコントラストを調整
+    const imageData = ctx.getImageData(
+      0, 0, canvas.width, canvas.height
+    );
 
-  // 認識した苗字
-  const recognizedSurname = surnameMatches[0];
+    const pixels = imageData.data;
+    const contrast = 1.25;
 
-  resultSent = true;
-  scanning = false;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const gray =
+        pixels[i] * 0.299 +
+        pixels[i + 1] * 0.587 +
+        pixels[i + 2] * 0.114;
 
-  if (navigator.vibrate) navigator.vibrate(180);
+      const adjusted = Math.max(
+        0,
+        Math.min(255, (gray - 128) * contrast + 128)
+      );
 
-  statusEl.textContent =
-    `「${recognizedSurname}」を認識しました。候補を表示します。`;
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = adjusted;
+    }
 
-  statusEl.style.color = '#168044';
+    ctx.putImageData(imageData, 0, 0);
 
-  // 苗字だけを元のアプリに送る
-  sendToParent({
-    type: 'teacher-found',
-    name: recognizedSurname
-  });
+    // 日本語文字を認識
+    const result = await worker.recognize(canvas);
 
-  await stopCamera();
-  return;
-}
+    const rawText = result && result.data
+      ? result.data.text
+      : '';
 
-    statusEl.textContent = '読み取り中… 宛名を中央の枠内にかざしてください。';
+    const recognizedText = normalize(rawText);
+
+    // 認識結果を画面に表示
+    console.log('認識した文字:', rawText);
+
+    statusEl.textContent =
+      '読み取り結果：' +
+      (rawText.trim() || '文字を認識できません');
+
     statusEl.style.color = '#075aa8';
+
+    // 認識した苗字と先生一覧を照合
+    const surnameMatches = [...new Set(
+      staff
+        .map(person => getSurname(person.name))
+        .filter(surname =>
+          surname.length >= 2 &&
+          recognizedText.includes(surname)
+        )
+    )].sort((a, b) => b.length - a.length);
+
+    if (surnameMatches.length > 0) {
+
+      const recognizedSurname = surnameMatches[0];
+
+      resultSent = true;
+      scanning = false;
+
+      if (navigator.vibrate) {
+        navigator.vibrate(180);
+      }
+
+      statusEl.textContent =
+        `「${recognizedSurname}」を認識しました。候補を表示します。`;
+
+      statusEl.style.color = '#168044';
+
+      sendToParent({
+        type: 'teacher-found',
+        name: recognizedSurname
+      });
+
+      await stopCamera();
+      return;
+    }
+
   } catch (err) {
     console.warn('OCR frame error:', err);
-    statusEl.textContent = '文字を読み取れません。宛名を明るい場所で枠内に近づけてください。';
+
+    statusEl.textContent =
+      '文字を読み取れません。明るい場所で再度お試しください。';
+
   } finally {
     processing = false;
-    if (scanning) scanTimer = setTimeout(scanLoop, 500);
+
+    if (scanning) {
+      scanTimer = setTimeout(scanLoop, 500);
+    }
   }
 }
 
-startBtn.addEventListener('click', startCamera);
 closeBtn.addEventListener('click', async () => {
   await stopCamera();
   sendToParent({ type: 'camera-closed' });
