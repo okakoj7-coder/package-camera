@@ -61,7 +61,9 @@
       うまく読み取れない場合は、明るい場所で宛名を枠に近づけてください。
     </p>
     <div class="buttons">
-      <button id="startBtn" type="button" disabled>カメラを起動する</button>
+      <button id="startBtn" type="button" disabled onclick="startCamera()">
+  カメラを起動する
+</button>
       <button id="closeBtn" type="button">閉じる</button>
     </div>
   </main>
@@ -304,7 +306,6 @@ async function scanLoop() {
   }
 }
 
-startBtn.addEventListener('click', startCamera);
 closeBtn.addEventListener('click', async () => {
   await stopCamera();
   sendToParent({ type: 'camera-closed' });
