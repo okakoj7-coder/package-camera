@@ -304,6 +304,7 @@ async function scanLoop() {
   }
 }
 
+startBtn.addEventListener('click', startCamera);
 closeBtn.addEventListener('click', async () => {
   await stopCamera();
   sendToParent({ type: 'camera-closed' });
