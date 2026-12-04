@@ -247,14 +247,11 @@ async function scanLoop() {
 
     const recognizedText = normalize(rawText);
 
-    // 認識結果を画面に表示
-    console.log('認識した文字:', rawText);
+// 認識中は固定メッセージを表示
+statusEl.textContent =
+  '読み取り中です。宛名を中央の枠内にかざしてください。';
 
-    statusEl.textContent =
-      '読み取り結果：' +
-      (rawText.trim() || '文字を認識できません');
-
-    statusEl.style.color = '#075aa8';
+statusEl.style.color = '#075aa8';
 
     // 認識した苗字と先生一覧を照合
     const surnameMatches = [...new Set(
